@@ -44,13 +44,12 @@ export const register = async (req, res, next) => {
       { expiresIn: "7d" }
     );
 
-    const isProduction = process.env.NODE_ENV === "production";
-
     res.cookie("token", refreshToken, {
       httpOnly: true,
-      secure: isProduction, // true في الإنتاج (HTTPS), false في التطوير (HTTP)
-      sameSite: isProduction ? "None" : "Lax", // "None" للاتصال عبر المواقع, "Lax" للاتصال من نفس الموقع
+      secure: true, // 🚨 التعديل: يجب أن تكون TRUE دائمًا على Railway (HTTPS)
+      sameSite: "None", // 🚨 التعديل: يجب أن تكون NONE دائمًا للاتصال بين Vercel و Railway
       maxAge: 1000 * 60 * 60 * 24 * 7, // 7 days
+      path: "/",
     });
     const userResponse = {
       _id: newUser._id,
@@ -95,14 +94,12 @@ export const login = async (req, res, next) => {
       { expiresIn: "7d" }
     );
 
-    const isProduction = process.env.NODE_ENV === "production";
-
     res.cookie("token", refreshToken, {
       httpOnly: true,
-      secure: isProduction, // true في الإنتاج (HTTPS), false في التطوير (HTTP)
-      sameSite: isProduction ? "None" : "Lax", // "None" للاتصال عبر المواقع, "Lax" للاتصال من نفس الموقع
+      secure: true, // 🚨 التعديل: يجب أن تكون TRUE دائمًا على Railway (HTTPS)
+      sameSite: "None", // 🚨 التعديل: يجب أن تكون NONE دائمًا للاتصال بين Vercel و Railway
       maxAge: 1000 * 60 * 60 * 24 * 7, // 7 days
-      path: "/", // Ensure path is explicitly set
+      path: "/",
     });
     const userResponse = {
       _id: user._id,
@@ -124,18 +121,16 @@ export const login = async (req, res, next) => {
 // logout start
 export const logout = async (req, res, next) => {
   try {
-    const isProduction = process.env.NODE_ENV === "production";
-     res.cookie("token", "", {
+    res.cookie("token", "", {
       httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? "None" : "Lax",
-       expires: new Date(0),
+      secure: true, // 🚨 التعديل: يجب أن تكون TRUE دائمًا على Railway
+      sameSite: "None", // 🚨 التعديل: يجب أن تكون NONE دائمًا
+      expires: new Date(0),
       path: "/",
     });
     res.status(200).json({ message: "Logout successful", success: true });
   } catch (error) {
     next(error);
-
   }
 };
 // logout end
