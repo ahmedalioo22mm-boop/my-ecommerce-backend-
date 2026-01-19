@@ -13,10 +13,6 @@ export const authentication = async (req, res, next) => {
     if (authHeader && authHeader.startsWith("Bearer ")) {
       token = authHeader.split(" ")[1];
     }
-    // 2. إذا لم يكن في الهيدر، ابحث عنه في الكوك
-    else if (req.cookies.token) {
-      token = req.cookies.token;
-    }
 
     // 3. إذا لم يتم العثور على توكن، يتم رفض الوصول
     if (!token) {
