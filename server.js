@@ -11,6 +11,7 @@ import userRoutes from "./routes/user.route.js";
 import categoryRoutes from "./routes/category.route.js";
 import productRoutes from "./routes/product.route.js";
 import orderRoutes from "./routes/order.route.js";
+import storeRoutes from "./routes/store.route.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import cors from "cors";
 dotenv.config();
@@ -55,7 +56,8 @@ app.use("/user", userRoutes);
 app.use("/category", categoryRoutes);
 app.use("/product", productRoutes);
 app.use("/order", orderRoutes);
-const PORT = process.env.PORT || 8000;
+app.use("/store", storeRoutes);
+const PORT = process.env.PORT || 5000;
 app.use(errorHandler);
 app.listen(PORT, () => {
   console.log(`Server Is Running on Port ${PORT}`);

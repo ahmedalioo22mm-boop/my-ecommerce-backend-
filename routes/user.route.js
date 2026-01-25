@@ -2,7 +2,7 @@
 
 import express from "express";
 import {
-  deleteAllUsers,
+  
   deleteUser,
   getAllUsers,
   getUser,
@@ -15,11 +15,11 @@ import { uploadUserAvatar } from "../middlewares/upload.js";
 import { isAdmin } from "../middlewares/authorization.js";
 
 const router = express.Router();
-router.delete("/", deleteAllUsers);
+
 router.get("/", authentication, isAdmin, getAllUsers);
 router.post("/cart", authentication, addToCart);
 router.get("/:userid", authentication, isOwnerOrAdmin, getUser);
-router.put("/:userid", authentication,isOwnerOrAdmin, uploadUserAvatar, updateUser);
+router.put("/:userid",authentication, isOwnerOrAdmin, uploadUserAvatar, updateUser);
 router.delete("/:userid", authentication,isOwnerOrAdmin,  deleteUser);
 
 export default router;

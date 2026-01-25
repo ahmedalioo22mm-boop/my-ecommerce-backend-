@@ -8,6 +8,7 @@ import {
   deleteProductImage,
   deleteProductReview,
   getAllProducts,
+  getDashboardStats,
   getFeaturedProducts,
   getOnSaleProducts,
   getProductById,
@@ -43,6 +44,7 @@ router.get("/search", searchProduct);
 
 // IMPORTANT: Static routes must be defined before dynamic routes.
 // The `/create` route must come before the `/:productId` route.
+router.get("/stats", authentication, authorization("admin"), getDashboardStats);
 router.post(
   "/create",
   authentication,
@@ -70,7 +72,6 @@ router.delete(
   deleteProductImage
 );
 
-// يجب أن يكون هذا المسار الديناميكي في النهاية
 router.get("/:id", getProductById);
 
 export default router;

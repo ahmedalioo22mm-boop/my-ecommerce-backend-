@@ -3,19 +3,7 @@ import mongoose from "mongoose";
 import User from "../models/User.model.js";
 import bcrypt from "bcryptjs";
 import { cloudinary } from "../config/cloudinary.js";
-// deleteAll
-export const deleteAllUsers = async (req, res, next) => {
-  try {
-    const result = await User.deleteMany({});
-    res.status(200).json({
-      message: "All users have been deleted successfully.",
-      deletedCount: result.deletedCount,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-// deleteAll
+
 export const getAllUsers = async (req, res, next) => {
   try {
     const users = await User.find().select("-password");
@@ -60,50 +48,69 @@ export const updateUser = async (req, res, next) => {
       return next(new Error("Invalid User ID format.", { cause: 400 }));
     }
 
-    // الخطوة 1: أنشئ كائنًا جديدًا يحتوي فقط على الحقول المسموح بتعديلها
-    const allowedUpdates = {};
-    if (req.body.name) allowedUpdates.name = req.body.name;
-    if (req.body.email) allowedUpdates.email = req.body.email;
+    const user = await User.findById(userid);
+    if (!user) {
+      return next(new Error("User not found.", { cause: 404 }));
+    }
 
-    // If a new avatar is uploaded, update the avatar field
+    // Handle new avatar upload
     if (req.file) {
-      allowedUpdates.avatar = {
-        url: req.file.path,
-        public_id: req.file.filename,
+      // If there's an old avatar, delete it from Cloudinary
+      if (user.avatar && user.avatar.public_id) {
+        await cloudinary.uploader.destroy(user.avatar.public_id);
+      }
+
+      // After library updates, the req.file object structure from Cloudinary has changed.
+      const public_id = `${req.file.asset_folder}/${req.file.display_name}`;
+      user.avatar = {
+        url: req.file.secure_url,
+        public_id: public_id,
       };
     }
 
-    // الخطوة 2: إذا كان هناك كلمة مرور جديدة، قم بتشفيرها وإضافتها
-    if (req.body.password) {
-      if (req.body.password.length < 6) {
+    // Update other allowed fields
+    if (req.body.name) user.name = req.body.name;
+    if (req.body.email) user.email = req.body.email;
+
+    // If a new password is provided, verify current password and update
+    if (req.body.newPassword) {
+      if (!req.body.currentPassword) {
         return next(
-          new Error("Password must be at least 6 characters long.", {
+          new Error("Current password is required to change password.", {
+            cause: 400,
+          })
+        );
+      }
+      const isMatch = await bcrypt.compare(
+        req.body.currentPassword,
+        user.password
+      );
+      if (!isMatch) {
+        return next(
+          new Error("Current password is incorrect.", { cause: 400 })
+        );
+      }
+      if (req.body.newPassword.length < 6) {
+        return next(
+          new Error("New password must be at least 6 characters long.", {
             cause: 400,
           })
         );
       }
       const salt = await bcrypt.genSalt(10);
-      allowedUpdates.password = await bcrypt.hash(req.body.password, salt);
+      user.password = await bcrypt.hash(req.body.newPassword, salt);
     }
 
-    // الخطوة 3: استخدم الكائن "allowedUpdates" الآمن بدلاً من "req.body"
-    const updatedUser = await User.findByIdAndUpdate(
-      userid,
-      { $set: allowedUpdates }, // استخدام $set يضمن تحديث هذه الحقول فقط
-      {
-        new: true,
-        runValidators: true,
-      }
-    ).select("-password");
+    const updatedUser = await user.save();
 
-    if (!updatedUser) {
-      return next(new Error("User not found.", { cause: 404 }));
-    }
+    // Create a user object to send back without the password
+    const userToReturn = updatedUser.toObject();
+    delete userToReturn.password;
 
     res.status(200).json({
       message: "User updated successfully.",
       success: true,
-      data: updatedUser,
+      data: userToReturn,
     });
   } catch (error) {
     if (error.code === 11000 && error.keyPattern && error.keyPattern.email) {

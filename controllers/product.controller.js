@@ -41,8 +41,9 @@ export const searchProduct = async (req, res, next) => {
 export const getFeaturedProducts = async (req, res, next) => {
   try {
     const limit = req.query.limit * 1 || 5; // جلب 5 منتجات مميزة كحد أقصى
-    const products = await Product.find({ isFeatured: true })
-      .sort({ createdAt: -1 }) 
+    const products = await Product.find({ isFeatured: true }).sort({
+      createdAt: -1,
+    });
 
     res.status(200).json({
       message: "Featured products fetched successfully",
@@ -53,7 +54,6 @@ export const getFeaturedProducts = async (req, res, next) => {
     next(error);
   }
 };
-
 
 export const getOnSaleProducts = async (req, res, next) => {
   try {
@@ -73,15 +73,35 @@ export const getOnSaleProducts = async (req, res, next) => {
 };
 
 export const createProduct = async (req, res, next) => {
- 
   const uploadedFiles = req.files;
+
+  // Helper function to correctly get public_id and delete files
+  const cleanupFiles = async () => {
+    if (!uploadedFiles) return;
+    try {
+      if (uploadedFiles.coverImage?.[0]) {
+        const file = uploadedFiles.coverImage[0];
+        const public_id = `${file.asset_folder}/${file.display_name}`;
+        await cloudinary.uploader.destroy(public_id);
+      }
+      if (uploadedFiles.images?.length > 0) {
+        const public_ids = uploadedFiles.images.map(
+          (f) => `${f.asset_folder}/${f.display_name}`
+        );
+        await cloudinary.api.delete_resources(public_ids);
+      }
+    } catch (cleanupError) {
+      console.error("Error during file cleanup:", cleanupError);
+    }
+  };
+
   try {
     const {
       title,
       brand,
       description,
       price,
-      currency, 
+      currency,
       sku,
       stock,
       color,
@@ -90,44 +110,42 @@ export const createProduct = async (req, res, next) => {
       category,
     } = req.body;
 
-    const isFeatured = req.body.isFeatured === true || req.body.isFeatured === "true";
+    const isFeatured =
+      req.body.isFeatured === true || req.body.isFeatured === "true";
     const isOnSale = req.body.isOnSale === true || req.body.isOnSale === "true";
 
     if (!title || !description || !price || !category || !stock || !currency) {
-      // If validation fails, cleanup uploaded files before sending the error.
-      if (uploadedFiles) {
-        const coverImageId = uploadedFiles.coverImage?.[0]?.filename;
-        if (coverImageId) {
-          await cloudinary.uploader.destroy(coverImageId);
-        }
-        const imageIds = uploadedFiles.images?.map((f) => f.filename);
-        if (imageIds?.length > 0) {
-          await cloudinary.api.delete_resources(imageIds);
-        }
-      }
+      await cleanupFiles();
       return next(
         new Error("Please provide all required fields.", { cause: 400 })
       );
     }
 
-    if (!uploadedFiles || !uploadedFiles.coverImage || !uploadedFiles.images) {
+    if (!uploadedFiles || !uploadedFiles.coverImage) {
       return next(
-        new Error("Cover image and product images are required.", {
+        new Error("Cover image is required.", {
           cause: 400,
         })
       );
     }
 
     const slug = slugify(title, { lower: true, strict: true });
+
+    // Correctly map cover image data
+    const coverImageFile = uploadedFiles.coverImage[0];
     const coverImage = {
-      url: uploadedFiles.coverImage[0].path,
-      public_id: uploadedFiles.coverImage[0].filename,
+      url: coverImageFile.secure_url,
+      public_id: `${coverImageFile.asset_folder}/${coverImageFile.display_name}`,
     };
 
-    const images = uploadedFiles.images.map((file) => ({
-      url: file.path,
-      public_id: file.filename,
-    }));
+    // Correctly map gallery images data
+    const images =
+      uploadedFiles.images && uploadedFiles.images.length > 0
+        ? uploadedFiles.images.map((file) => ({
+            url: file.secure_url,
+            public_id: `${file.asset_folder}/${file.display_name}`,
+          }))
+        : [];
 
     const newProduct = await Product.create({
       title,
@@ -135,7 +153,7 @@ export const createProduct = async (req, res, next) => {
       brand,
       description,
       price,
-      currency, // <-- إضافة العملة هنا
+      currency,
       sku,
       stock,
       coverImage,
@@ -153,17 +171,8 @@ export const createProduct = async (req, res, next) => {
       data: newProduct,
     });
   } catch (error) {
-    // If any error occurs during product creation (e.g., database error), cleanup the uploaded files.
-    if (uploadedFiles) {
-      const coverImageId = uploadedFiles.coverImage?.[0]?.filename;
-      if (coverImageId) {
-        await cloudinary.uploader.destroy(coverImageId);
-      }
-      const imageIds = uploadedFiles.images?.map((f) => f.filename);
-      if (imageIds?.length > 0) {
-        await cloudinary.api.delete_resources(imageIds);
-      }
-    }
+    // If any other error occurs during product creation, cleanup the uploaded files.
+    await cleanupFiles();
     next(error);
   }
 };
@@ -278,17 +287,28 @@ export const getAllProducts = async (req, res, next) => {
     }
 
     // --- الترقيم (Pagination) ---
-    const page = req.query.page * 1 || 1;
+    let page = req.query.page * 1 || 1;
     const limit = req.query.limit * 1 || 10; // 10 منتجات في الصفحة تلقائياً
+
+    // بيانات إضافية للترقيم
+    const totalProducts = await Product.countDocuments(JSON.parse(queryStr));
+    const totalPages = Math.ceil(totalProducts / limit);
+
+    // التأكد من أن الصفحة ضمن النطاق
+    if (page < 1) {
+      // بدلاً من إرجاع خطأ، أعد توجيه إلى الصفحة الأولى
+      page = 1;
+    }
+    if (page > totalPages && totalPages > 0) {
+      // بدلاً من إرجاع خطأ، أعد توجيه إلى الصفحة الأخيرة
+      page = totalPages;
+    }
+
     const skip = (page - 1) * limit;
 
     query = query.skip(skip).limit(limit);
 
     const products = await query;
-
-    // بيانات إضافية للترقيم
-    const totalProducts = await Product.countDocuments(JSON.parse(queryStr));
-    const totalPages = Math.ceil(totalProducts / limit);
 
     res.status(200).json({
       message: "Products fetched successfully",
@@ -342,47 +362,46 @@ export const updateProduct = async (req, res, next) => {
       body.isOnSale = body.isOnSale === true || body.isOnSale === "true";
     }
 
-    // التحقق من وجود المنتج
     const productToUpdate = await Product.findById(id);
     if (!productToUpdate) {
       return next(new Error("Product not found to update.", { cause: 404 }));
     }
 
-    // تحديث الـ slug إذا تم تغيير العنوان
     if (body.title) {
       body.slug = slugify(body.title, { lower: true, strict: true });
     }
 
-    // --- قسم تحديث الصور ---
+    // --- Image Update Section ---
 
-    // 1. تحديث صورة الغلاف
+    // 1. Update cover image
     if (files && files.coverImage) {
-      // حذف الصورة القديمة من Cloudinary
+      // Delete old image from Cloudinary
       if (productToUpdate.coverImage && productToUpdate.coverImage.public_id) {
         await cloudinary.uploader.destroy(productToUpdate.coverImage.public_id);
       }
-      // إضافة بيانات الصورة الجديدة للـ body
+      // Add new image data to the body
+      const coverImageFile = files.coverImage[0];
       body.coverImage = {
-        url: files.coverImage[0].path,
-        public_id: files.coverImage[0].filename,
+        url: coverImageFile.secure_url,
+        public_id: `${coverImageFile.asset_folder}/${coverImageFile.display_name}`,
       };
     }
 
-    // 2. تحديث معرض الصور (إضافة صور جديدة)
+    // 2. Update image gallery (add new images)
     if (files && files.images) {
       const newImages = files.images.map((file) => ({
-        url: file.path,
-        public_id: file.filename,
+        url: file.secure_url,
+        public_id: `${file.asset_folder}/${file.display_name}`,
       }));
-      // إضافة الصور الجديدة إلى مصفوفة الصور الحالية
+      // Add new images to the existing images array
       body.images = [...(productToUpdate.images || []), ...newImages];
     }
 
-    // --- نهاية قسم تحديث الصور ---
+    // --- End Image Update Section ---
 
     const updatedProduct = await Product.findByIdAndUpdate(id, body, {
-      new: true, // لإرجاع المستند المحدث
-      runValidators: true, // لتشغيل الـ validators المعرفة في الـ Schema
+      new: true,
+      runValidators: true,
     });
 
     res.status(200).json({
@@ -390,20 +409,30 @@ export const updateProduct = async (req, res, next) => {
       data: updatedProduct,
     });
   } catch (error) {
-    // في حال حدوث خطأ، يجب حذف الصور التي تم رفعها للتو
+    // If an error occurs, cleanup any newly uploaded files
     if (req.files) {
-      if (req.files.coverImage) {
-        await cloudinary.uploader.destroy(req.files.coverImage[0].filename);
-      }
-      if (req.files.images) {
-        const imageIds = req.files.images.map((f) => f.filename);
-        await cloudinary.api.delete_resources(imageIds);
+      try {
+        if (req.files.coverImage) {
+          const file = req.files.coverImage[0];
+          const public_id = `${file.asset_folder}/${file.display_name}`;
+          await cloudinary.uploader.destroy(public_id);
+        }
+        if (req.files.images) {
+          const public_ids = req.files.images.map(
+            (f) => `${f.asset_folder}/${f.display_name}`
+          );
+          await cloudinary.api.delete_resources(public_ids);
+        }
+      } catch (cleanupError) {
+        console.error(
+          "Error during file cleanup in updateProduct:",
+          cleanupError
+        );
       }
     }
     next(error);
   }
 };
-
 
 export const updateProductReview = async (req, res, next) => {
   const { productId, reviewId } = req.params;
@@ -478,7 +507,6 @@ export const deleteProductReview = async (req, res, next) => {
       );
     }
 
-    // إزالة التقييم من المصفوفة
     product.reviews.splice(reviewIndex, 1);
 
     // تحديث إحصائيات التقييم
@@ -488,7 +516,7 @@ export const deleteProductReview = async (req, res, next) => {
         product.reviews.reduce((acc, item) => item.rating + acc, 0) /
         product.reviews.length;
     } else {
-      product.averageRating = 0; // إعادة التعيين إلى 0 إذا لم يتبق أي تقييم
+      product.averageRating = 0;
     }
 
     await product.save();
@@ -498,7 +526,6 @@ export const deleteProductReview = async (req, res, next) => {
     next(error);
   }
 };
-
 
 export const deleteProductImage = async (req, res, next) => {
   const { productId, imageId } = req.params; // imageId is the public_id
@@ -510,7 +537,6 @@ export const deleteProductImage = async (req, res, next) => {
       return next(new Error("Product not found.", { cause: 404 }));
     }
 
-    // 2. تأكد من وجود الصورة في مصفوفة الصور
     const imageExists = product.images.some((img) => img.public_id === imageId);
     if (!imageExists) {
       return next(
@@ -522,11 +548,82 @@ export const deleteProductImage = async (req, res, next) => {
 
     await cloudinary.uploader.destroy(imageId);
 
-    // 4. احذف الصورة من قاعدة البيانات باستخدام $pull
     product.images = product.images.filter((img) => img.public_id !== imageId);
     await product.save();
 
     res.status(200).json({ message: "Product image deleted successfully." });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getDashboardStats = async (req, res, next) => {
+  try {
+    // إحصائيات المنتجات
+    const totalProducts = await Product.countDocuments();
+    const featuredProducts = await Product.countDocuments({ isFeatured: true });
+    const onSaleProducts = await Product.countDocuments({
+      discountPercent: { $gt: 0 },
+    });
+
+    // إحصائيات المستخدمين
+    const User = (await import("../models/User.model.js")).default;
+    const totalUsers = await User.countDocuments();
+
+    // إحصائيات الطلبات
+    const Order = (await import("../models/Order.model.js")).default;
+    const totalOrders = await Order.countDocuments();
+    const pendingOrders = await Order.countDocuments({ status: "pending" });
+    const completedOrders = await Order.countDocuments({ status: "delivered" });
+
+    // إجمالي الإيرادات
+    const revenueResult = await Order.aggregate([
+      { $match: { status: "delivered" } },
+      { $group: { _id: null, totalRevenue: { $sum: "$totalPrice" } } },
+    ]);
+    const totalRevenue =
+      revenueResult.length > 0 ? revenueResult[0].totalRevenue : 0;
+
+    // إحصائيات الفئات
+    const Category = (await import("../models/Category.model.js")).default;
+    const totalCategories = await Category.countDocuments();
+
+    // أحدث الفئات (آخر 5)
+    const recentCategories = await Category.find()
+      .sort({ createdAt: -1 })
+      .limit(5)
+      .select("name images");
+
+    // المنتجات الأكثر مبيعاً (افتراضياً، يمكن تحسينه لاحقاً)
+    const topProducts = await Product.find()
+      .sort({ createdAt: -1 }) // مؤقتاً، يمكن تغييره إلى مبيعات
+      .limit(5)
+      .select("title price images coverImage");
+
+    res.status(200).json({
+      message: "Dashboard stats fetched successfully",
+      data: {
+        products: {
+          total: totalProducts,
+          featured: featuredProducts,
+          onSale: onSaleProducts,
+        },
+        users: {
+          total: totalUsers,
+        },
+        orders: {
+          total: totalOrders,
+          pending: pendingOrders,
+          completed: completedOrders,
+        },
+        revenue: totalRevenue,
+        categories: {
+          total: totalCategories,
+        },
+        recentCategories,
+        topProducts,
+      },
+    });
   } catch (error) {
     next(error);
   }

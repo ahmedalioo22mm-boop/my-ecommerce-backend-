@@ -4,10 +4,10 @@ import multer from "multer";
 import {
   productStorage,
   categoryStorage,
-  usserStorage,
+  userStorage,
+  storeStorage,
 } from "../config/cloudinary.js";
 
-// نقوم بإنشاء multer وتحديد الحقول مباشرة هنا
 export const uploadProduct = multer({
   storage: productStorage,
 }).fields([
@@ -15,10 +15,11 @@ export const uploadProduct = multer({
   { name: "images", maxCount: 8 },
 ]);
 
+// إعداد رفع صور الأقسام
 export const uploadCategory = multer({ storage: categoryStorage }).single(
   "image"
 );
-
-export const uploadUserAvatar = multer({ storage: usserStorage }).single(
+export const uploadUserAvatar = multer({ storage: userStorage }).single(
   "avatar"
 );
+export const uploadStoreLogo = multer({ storage: storeStorage }).single("logo");

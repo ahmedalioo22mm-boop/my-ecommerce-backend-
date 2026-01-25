@@ -21,14 +21,15 @@ export const createCategory = async (req, res, next) => {
 
     const categoryData = { name, slug };
 
-    // Handle optional single image upload from req.file
+
     if (req.file) {
+     
+      const public_id = `${req.file.asset_folder}/${req.file.display_name}`;
       categoryData.image = {
-        url: req.file.path,
-        public_id: req.file.filename,
+        url: req.file.secure_url,
+        public_id: public_id,
       };
     }
-
     const newCategory = await Category.create(categoryData);
 
     res.status(201).json({
@@ -110,7 +111,6 @@ export const deleteAllCategory = async (req, res, next) => {
       deletedImagesCount: publicIds.length,
     });
   } catch (error) {
-    // في حالة حدوث خطأ، قم بتمريره إلى معالج الأخطاء
     next(error);
   }
 };
@@ -183,9 +183,11 @@ export const updateCategory = async (req, res, next) => {
       }
 
       // Set the new image
+      // After library updates, the req.file object structure from Cloudinary has changed.
+      const public_id = `${req.file.asset_folder}/${req.file.display_name}`;
       category.image = {
-        url: req.file.path,
-        public_id: req.file.filename,
+        url: req.file.secure_url,
+        public_id: public_id,
       };
     }
 
